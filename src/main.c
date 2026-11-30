@@ -2408,9 +2408,6 @@ static int uart_forward_chunk(const uint8_t *data, uint16_t len, bool *accounted
 		linkr_log_feed(data, len);
 		linkr_ws_feed(data, len);
 		linkr_ble_feed(data, len);
-#if IS_ENABLED(CONFIG_LINKR_BLE_BRIDGE_DISPLAY_CONSOLE)
-		linkr_display_feed(data, len);
-#endif
 		*accounted = true;
 	}
 	return 0;
@@ -2466,6 +2463,13 @@ static void uart_to_ble_thread(void)
 
 		if (got > 0) {
 			signal_uart_activity();
+#if IS_ENABLED(CONFIG_LINKR_BLE_BRIDGE_DISPLAY_CONSOLE)
+			/* Feed the panel from the read side: the forward path may
+			 * retry the same chunk, and the display must not duplicate
+			 * bytes. This also keeps the extracted uart_forward_chunk()
+			 * in tests/firmware_harness.c unchanged. */
+			linkr_display_feed(buf + len, got);
+#endif
 			len += got;
 			last_rx = k_uptime_get();
 
