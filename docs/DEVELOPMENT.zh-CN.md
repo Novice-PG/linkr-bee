@@ -398,9 +398,10 @@ ERR format: @u=115200,8,n,1,n
 
 `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG` 会把主机通过 `@u=` 应用的设置写进
 settings 分区，并在开机、任何桥接线程读接收环之前恢复。这是**安装现场**的属性，
-不是发布版本的属性：正式板关闭该选项、始终使用编译期默认值，只有 WROOM 开发板在
-板级配置（`boards/esp32_devkitc_esp32_procpu.conf`）里打开。控制台跑 1500000 的
-台架因此断电重启后不会退回默认速率、再刷一屏乱码。
+不是发布版本的属性：产品板（C3/C5/X1.0）关闭该选项、始终使用编译期默认值；
+WROOM 开发板（`boards/esp32_devkitc_esp32_procpu.conf`）与 S3 台架构建
+（`boards/esp32s3_devkitc_esp32s3_procpu.conf`）打开它。控制台跑 1500000 的台架
+因此断电重启后不会退回默认速率、再刷一屏乱码。
 
 - `@u default` 恢复编译期默认值并删除保存的记录。
 - 恢复出厂会擦除整个 settings 分区，保存的记录一并清除。

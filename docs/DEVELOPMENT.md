@@ -533,11 +533,12 @@ ERR format: @u=115200,8,n,1,n
 `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG` stores the settings a host applied
 with `@u=` in the settings partition and restores them at boot, before any
 bridge thread drains the receive ring. It is a property of the installation,
-not of the release: the official boards keep it off and stay on the compile-time
-default, and only the WROOM development board turns it on in its board conf
-(`boards/esp32_devkitc_esp32_procpu.conf`). A bench whose console runs at
-1500000 therefore survives a power cycle instead of printing garbage until
-someone sets the rate again.
+not of the release: the product boards (C3/C5/X1.0) keep it off and stay on the
+compile-time default, while the WROOM development board
+(`boards/esp32_devkitc_esp32_procpu.conf`) and the S3 bench builds
+(`boards/esp32s3_devkitc_esp32s3_procpu.conf`) turn it on. A bench whose console
+runs at 1500000 therefore survives a power cycle instead of printing garbage
+until someone sets the rate again.
 
 - `@u default` applies the compile-time default and deletes the saved record.
 - A factory reset erases the settings partition, so it clears this too.
