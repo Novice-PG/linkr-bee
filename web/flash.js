@@ -10,6 +10,13 @@ const BOARD_NAMES = {
   "esp32c3-devkitm": "ESP32-C3 DevKitM",
   "esp32c3-supermini": "ESP32-C3 Super Mini",
   "esp32c5-devkitc": "ESP32-C5 DevKitC",
+  // Bench targets: the YD-ESP32-S3 V1.4 with the standard wiring, differing
+  // only in the module fitted. Name flash and PSRAM explicitly. Listed last.
+  "esp32s3-default": "ESP32-S3 台架 (8 MB, 无 PSRAM)",
+  "esp32s3-n16r8": "ESP32-S3 N16R8 台架 (16 MB)",
+  // Staged from the self-maintained branch; without a name it shows as a slug.
+  "esp32-wroom-32-self": "ESP32-WROOM-32 (Novice-PG 维护)",
+  "esp32s3-display": "ESP32-S3 N16R8 串口屏 (自维护)",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +24,7 @@ const boardSelect = $("boardSelect");
 const baudSelect = $("baudSelect");
 const retryButton = $("retryButton");
 const camPrep = $("camPrep");
+const displayPrep = $("displayPrep");
 const portSelect = $("portSelect");
 const pickPortButton = $("pickPortButton");
 const refreshPortsButton = $("refreshPortsButton");
@@ -322,6 +330,7 @@ function selectBoard(slug) {
   $("factHash").title = board?.sha256 || "";
   downloadButton.disabled = !board;
   camPrep.hidden = true;
+  displayPrep.hidden = board?.slug !== "esp32s3-display";
   setProgress(0);
   if (board) setStatus(`已选择 ${board.name}。点击“连接串口并烧录”开始。`);
   updateControls();

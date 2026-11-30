@@ -26,15 +26,16 @@ name: Deploy the web terminal to GitHub Pages
 # Requires Settings -> Pages -> Source: "GitHub Actions" once.
 
 on:
+  # The fork's flasher page is deployed from this branch, never from main:
+  # main stays aligned with radxa, and the page combines the official release
+  # assets built from main with the self-maintained images built here.
   push:
     branches:
-      - main
+      - fork/self-maintained
     paths:
       - "web/**"
       - "tools/build_firmware_manifest.py"
       - ".github/workflows/pages.yml"
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -154,6 +155,67 @@ jobs:
           else
             echo "No self-maintained WROOM artifact; publishing the official set only."
             rm -rf .self-wroom
+          fi
+
+      # Add the self-maintained S3 display image from the same branch's last
+      # green run. It is a seventh board that exists only on that branch: the
+      # standard S3 images and the official release set stay unchanged.
+      - name: Stage the self-maintained S3 display build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --workflow build.yml \
+            --branch fork/self-maintained \
+            --status success \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId // empty')"
+          rm -rf .self-display
+          if [ -n "${run_id}" ] && gh run download "${run_id}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --name linkr-bee-esp32s3-display \
+              --dir .self-display; then
+            python3 - <<'PY'
+          import json
+          import pathlib
+          import zipfile
+
+          source = pathlib.Path(".self-display")
+          metadata = json.loads((source / "firmware.json").read_text(encoding="utf-8"))
+          image = metadata["image"]
+          if not (source / image).is_file():
+              raise SystemExit(f"self-maintained display artifact has no {image}")
+          expected = {
+              "CONFIG_DISPLAY=y",
+              "CONFIG_ST7735R=y",
+              "CONFIG_LINKR_BLE_BRIDGE_DISPLAY_CONSOLE=y",
+              "CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y",
+              "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y",
+              "CONFIG_ESP_SPIRAM=y",
+          }
+          config = (source / "firmware.config").read_text(encoding="utf-8").splitlines()
+          missing = sorted(expected.difference(config))
+          if missing:
+              raise SystemExit(
+                  "self-maintained display artifact is not the expected build: "
+                  + ", ".join(missing)
+              )
+          target = pathlib.Path(".firmware-release") / (
+              f"linkr-bee-v{metadata['version']}-firmware-esp32s3-display.zip"
+          )
+          prefix = pathlib.Path("linkr-bee-esp32s3-display")
+          with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(source.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, prefix / path.relative_to(source))
+          print(f"staged {target}")
+          PY
+          else
+            echo "No self-maintained display artifact; publishing the official set and WROOM self entry only."
+            rm -rf .self-display
           fi
 
       # Stage the images beside the page so it fetches them same-origin: release

@@ -150,6 +150,28 @@
             <p>把 CAM 当 BLE 串口桥使用时：目标 <b>TX</b> → CAM <b>U0R（GPIO3）</b>，目标 <b>RX</b> → CAM <b>U0T（GPIO1）</b>，并共地。烧录用的 CH340 必须完全断开。</p>
           </section>
 
+          <section id="displayPrep" class="notice cam-note" hidden>
+            <strong>ESP32-S3 N16R8 串口屏固件（自维护）</strong>
+            <p><b>屏幕型号：</b>1.8 英寸 ST7735S，128×160，4 线 SPI。固件按横屏
+              160×128 使用，26 列 × 16 行：顶部 1 行状态（速率、WiFi、BLE
+              连接数），下面 15 行镜像目标串口。</p>
+            <ul>
+              <li>屏幕 <b>SCL</b> → S3 <b>GPIO12</b></li>
+              <li>屏幕 <b>SDA / MOSI</b> → S3 <b>GPIO11</b></li>
+              <li>屏幕 <b>CS</b> → S3 <b>GPIO10</b></li>
+              <li>屏幕 <b>DC / A0</b> → S3 <b>GPIO9</b></li>
+              <li>屏幕 <b>RST</b> → S3 <b>GPIO8</b></li>
+              <li>屏幕 <b>VDD</b> 和 <b>BL</b> → <b>3.3V</b>；<b>GND</b> → GND（背光常亮，不占 GPIO）</li>
+            </ul>
+            <p>这组引脚避开 strapping、USB/JTAG、UART0/1、RGB 像素和 N16R8 的
+              octal PSRAM（GPIO33–37）。烧录后屏幕先显示启动画面，随后状态行常驻；
+              目标端执行 <code>clear</code> 会清屏并回到顶部，非 ASCII 字节显示为
+              <code>?</code>。串口参数会跨重启保存。</p>
+            <p>此镜像只适用于 <b>N16R8</b>（16 MB flash + 8 MB PSRAM）；标准
+              <code>esp32s3-default</code> / <code>esp32s3-n16r8</code> 镜像不包含
+              屏幕支持，可继续用于没有接屏的台架。</p>
+          </section>
+
           <dl class="board-facts" id="boardFacts">
             <div><dt>芯片</dt><dd id="factChip">—</dd></div>
             <div><dt>烧录地址</dt><dd id="factAddress">—</dd></div>

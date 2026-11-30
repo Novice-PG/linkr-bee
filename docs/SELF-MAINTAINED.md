@@ -140,9 +140,11 @@ CONFIG_ZVFS_POLL_MAX=5
 
 ## 更新烧录页
 
-烧录页（`pages.yml`，从 `main` 的 `web/flash.html` 发布）从
-`fork/self-maintained` 的**最近一次成功 Build and test 运行**里取 WROOM
-产物和 `esp32s3-display` 串口屏产物，因此这些改动不会进入官方 release 资产，
+烧录页现在由 `fork/self-maintained` 自己部署：GitHub Pages 环境只允许这个
+分支，main 的页面文件保持与 radxa 一致，但 main 不在允许部署的分支列表里。
+页面从本分支的**最近一次成功 Build and test 运行**里取 WROOM 和
+`esp32s3-display` 串口屏产物，同时下载 main/官方 release 的固件包，合成
+一个同时列出官方镜像和自维护镜像的页面。这些改动不会进入官方 release 资产，
 也不会覆盖官方 ZIP。
 旧的 `fork/web-flasher` 分支已不再参与 Pages 部署，保留仅作历史参考。
 
