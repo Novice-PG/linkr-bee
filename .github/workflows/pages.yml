@@ -126,6 +126,7 @@ jobs:
               "CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=8192",
               "CONFIG_LINKR_BLE_BRIDGE_PEER_TX_QUEUE_DEPTH=8",
               "CONFIG_LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE=2048",
+              "CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y",
               "CONFIG_ZVFS_POLL_MAX=5",
           }
           config = (source / "firmware.config").read_text(encoding="utf-8").splitlines()

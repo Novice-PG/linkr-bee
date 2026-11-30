@@ -11,7 +11,9 @@ radxa 上游 1.2.0 把 WROOM-32 的 UART 接收环压到 4,096 B、BLE 队列压
 WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.0 代码基础上把这三项恢复到
 上游缩减前的大小，版本号与上游一致，烧录页可以把自维护包和官方 1.2.0 放在
 同一条发布线上。其余配置跟随上游。诊断日志、吞吐余量、内部堆余量都不属于
-这个标准，因此不加大。
+这个标准，因此不加大。此外，本分支打开了上游的板级选项
+`LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`：主机用 `@u=` 设置的行参数会跨重启
+保留（见下文第 4 项）。这不是缓冲改动，上游官方板型仍然关闭。
 
 其他板型（C3 / C5 / X1.0）不在这个分支的改动范围内，仍然跟随上游配置。
 
@@ -49,6 +51,18 @@ BLE 是整条链路最慢的一段（实测可靠模式约 1.0–1.4 KiB/s），
 把环减半以省 SRAM；恢复到 8,192 B 后，调度停顿或 BLE/WS 短暂阻塞时能多吸收
 约 355 ms 的串口输入，避免把正在传输的一段输出从中间截断。它不改变持续丢包
 的上限——输出长期快于 BLE 仍然会丢——只是把突发容忍窗口拉回上游缩减前。
+
+### 4. 串口参数跨重启保存
+
+上游把“记住主机设置的波特率”做成板级选项 `LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`
+（默认 `n`，`depends on SETTINGS`），官方 WROOM 构建也保持关闭。本分支打开它：
+`@u=1500000,8,n,1,n` 之后断电或复位，仍以 1500000 开机，不再回到 115200 打出
+一屏乱码。记录写在 settings 分区（版本化、长度受限），`@u default` 回到编译期
+默认并删除记录，恢复出厂会连同分区一起擦掉。管理面走 BLE，所以保存的值不会
+把主机挡在 `@u=` / `@u default` 之外。
+
+这部分只占代码空间：开启后 WROOM 镜像的 FLASH 增加约 500 B，`dram0_0_seg` /
+`dram1_0_seg` 不变，不影响上面 8,064 B 的缓冲预算。
 
 ### 补充：`ZVFS_POLL_MAX` 已由上游修复
 
@@ -88,7 +102,8 @@ zsock_poll(ctx->fds, ARRAY_SIZE(ctx->fds), -1);
 ## 跟随上游
 
 `fork/self-maintained` 始终以 radxa `main` 为基础：上游发版或调整配置后，先
-`git merge upstream/main` 吸收，再只保留本文列出的三项缓冲改动。上游已经自己
+`git merge upstream/main` 吸收，再只保留本文列出的三项缓冲改动和串口参数保存。
+上游已经自己
 修好的项（例如 `ZVFS_POLL_MAX`）直接删掉 fork 的重复实现，不另立版本号。
 每次对齐后重新跑 `Build and test`，确认产物里的 `firmware.config` 仍包含：
 
@@ -96,6 +111,7 @@ zsock_poll(ctx->fds, ARRAY_SIZE(ctx->fds), -1);
 CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=8192
 CONFIG_LINKR_BLE_BRIDGE_PEER_TX_QUEUE_DEPTH=8
 CONFIG_LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE=2048
+CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y
 CONFIG_ZVFS_POLL_MAX=5
 ```
 
@@ -117,7 +133,7 @@ CONFIG_ZVFS_POLL_MAX=5
   `esp32-wroom-32-self`，选择后状态栏会说明差异。
 - `firmware.json` 里的 `git_commit` 指向本分支的提交，而不是 radxa 的 tag。
 - 官方固件仍然从 <https://github.com/radxa/linkr-bee/releases> 获取；
-  官方 WROOM 构建不带上述三项缓冲改动。
+  官方 WROOM 构建不带上述三项缓冲改动，也不保存串口参数。
 
 ## 更新烧录页
 
@@ -153,6 +169,8 @@ west build -b esp32_devkitc/esp32/procpu .
 4. 同时打开两个 WS 连接（或一个握手 + 一个预连接），确认 HTTP 服务不再整段
    重启；把 `CONFIG_NET_HTTP_SERVER_LOG_LEVEL` 临时设为 3 可以看到
    `poll failed (-12)` 在修复前出现、修复后消失。
+5. `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y`，并且 `@u=1500000,8,n,1,n`
+   之后复位仍报 1500000；`@u default` 后复位回到 115200。
 
 ## English summary
 
@@ -165,7 +183,10 @@ the per-client WebSocket TX ring is 2,048 B instead of 1,024 B. `ZVFS_POLL_MAX` 
 fork relies on that upstream definition instead of carrying its own. Total
 added DRAM0 over the upstream 1.2.0 configuration is 8,064 B; the CI link
 (Zephyr 4.5, commit `7a13f09`) uses 139,644 of 140,452 B and leaves exactly
-808 B free.
+808 B free. The branch also turns on
+`CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`, so a rate applied with `@u=`
+survives a reboot (`@u default` clears it); that option adds flash only, no
+static RAM.
 The log buffer, the system heap, WiFi/network pools and thread stacks are
 deliberately not enlarged: their benefit is diagnostics, throughput or
 internal headroom, not a better console.
