@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+      # The self-maintained branch builds its WROOM variant and the S3 display
+      # image here; the flasher page stages those artifacts from its latest
+      # successful run.
+      - fork/self-maintained
   pull_request:
   workflow_dispatch:
   # Tag-driven project releases call this workflow from release.yml, so the
