@@ -263,6 +263,18 @@ jobs:
             toolchain: xtensa-espressif_esp32_zephyr-elf
             flash_address: "0x1000"
             factory_reset: GPIO27 to GND via external jumper
+          # Self-maintained bench display: N16R8 plus the ST7735S panel on
+          # SPI2. Not part of the official set and not offered by the release;
+          # the flasher page stages this artifact from this branch.
+          - name: ESP32-S3 N16R8 display (self-maintained)
+            board: esp32s3_devkitc/esp32s3/procpu
+            slug: esp32s3-display
+            chip: esp32s3
+            toolchain: xtensa-espressif_esp32s3_zephyr-elf
+            flash_address: "0x0"
+            factory_reset: erase the flash (GPIO0 is the ROM download strap on this board)
+            extra_conf: "boards/esp32s3_devkitc_esp32s3_procpu_n16r8.conf;boards/esp32s3_devkitc_esp32s3_procpu_display.conf"
+            extra_overlay: "boards/esp32s3_devkitc_esp32s3_procpu_n16r8.overlay;boards/esp32s3_devkitc_esp32s3_procpu_display.overlay"
 
     steps:
       - name: Check out repository
@@ -310,8 +322,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The display entry needs the N16R8 fragment plus the panel overlay;
+          # an empty matrix field must expand to no argument at all.
+          args=()
+          if [ -n "${{ matrix.extra_conf }}" ]; then
+            args+=(-DEXTRA_CONF_FILE="${{ matrix.extra_conf }}")
+          fi
+          if [ -n "${{ matrix.extra_overlay }}" ]; then
+            args+=(-DEXTRA_DTC_OVERLAY_FILE="${{ matrix.extra_overlay }}")
+          fi
           west build -p always -b "${{ matrix.board }}" \
-            -d "${GITHUB_WORKSPACE}/app/build" "${GITHUB_WORKSPACE}/app"
+            -d "${GITHUB_WORKSPACE}/app/build" "${GITHUB_WORKSPACE}/app" \
+            -- "${args[@]}"
 
       - name: Verify default feature set
         shell: bash
@@ -339,10 +361,20 @@ jobs:
           # host applied; every other release image stays on its compile-time
           # default. Keyed by slug, not by SoC: the ESP32-CAM target in PR #26
           # is another ESP32 board and keeps the default.
-          if [ "${{ matrix.slug }}" = "esp32-wroom-32" ]; then
+          if [ "${{ matrix.slug }}" = "esp32-wroom-32" ] || \
+             [ "${{ matrix.slug }}" = "esp32s3-display" ]; then
             grep -qx 'CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y' "${config}"
           else
             grep -qx '# CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG is not set' "${config}"
+          fi
+          if [ "${{ matrix.slug }}" = "esp32s3-display" ]; then
+            grep -qx 'CONFIG_DISPLAY=y' "${config}"
+            grep -qx 'CONFIG_ST7735R=y' "${config}"
+            grep -qx 'CONFIG_LINKR_BLE_BRIDGE_DISPLAY_CONSOLE=y' "${config}"
+            grep -qx 'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y' "${config}"
+            grep -qx 'CONFIG_ESP_SPIRAM=y' "${config}"
+            grep -Fq 'zephyr,display = &linkr_display;' \
+              "${GITHUB_WORKSPACE}/app/build/zephyr/zephyr.dts"
           fi
           grep -qx 'CONFIG_LINKR_BLE_BRIDGE_WS_BRIDGE=y' "${config}"
           grep -qx 'CONFIG_LINKR_BLE_BRIDGE_UART_RX_DROP_NO_CONN=y' "${config}"

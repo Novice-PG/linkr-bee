@@ -45,6 +45,7 @@
 #include "uart_autobaud.h"
 #include "uart_bulk_tx.h"
 #include "uart_cfg_store.h"
+#include "display_console.h"
 #include "ws_bridge.h"
 #include "watchdog.h"
 #include "linkr_aux.h"
@@ -220,6 +221,19 @@ static struct uart_config active_uart_config = {
 	.data_bits = DEFAULT_UART_DATA_BITS,
 	.flow_ctrl = DEFAULT_UART_FLOW_CONTROL,
 };
+
+#if IS_ENABLED(CONFIG_LINKR_BLE_BRIDGE_DISPLAY_CONSOLE)
+uint32_t linkr_display_uart_baudrate(void)
+{
+	uint32_t baudrate;
+
+	k_mutex_lock(&uart_config_lock, K_FOREVER);
+	baudrate = active_uart_config.baudrate;
+	k_mutex_unlock(&uart_config_lock);
+
+	return baudrate;
+}
+#endif
 
 /* Queue backing store in .bss instead of __noinit. K_MSGQ_DEFINE puts it in
  * __noinit, which the ESP32 linker script maps to dram1_0_seg — the output
@@ -2394,6 +2408,9 @@ static int uart_forward_chunk(const uint8_t *data, uint16_t len, bool *accounted
 		linkr_log_feed(data, len);
 		linkr_ws_feed(data, len);
 		linkr_ble_feed(data, len);
+#if IS_ENABLED(CONFIG_LINKR_BLE_BRIDGE_DISPLAY_CONSOLE)
+		linkr_display_feed(data, len);
+#endif
 		*accounted = true;
 	}
 	return 0;

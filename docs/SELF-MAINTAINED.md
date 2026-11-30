@@ -1,7 +1,8 @@
 # ESP32-WROOM-32 自维护固件说明
 
 > 状态：**Novice-PG fork 自维护**，不属于 radxa 官方固件，也不进入上游 PR。
-> 适用板型：仅 `esp32_devkitc/esp32/procpu`（ESP32-WROOM-32 DevKitC）。
+> 适用板型：`esp32_devkitc/esp32/procpu`（ESP32-WROOM-32 DevKitC）；
+> 另有独立的 `esp32s3-display` 串口屏镜像（N16R8），见下文。
 > 固件版本：`1.2.0`（与 radxa 上游对齐，见下文“如何分辨”）。
 > 分支：`fork/self-maintained`。
 
@@ -131,6 +132,8 @@ CONFIG_ZVFS_POLL_MAX=5
 - 烧录页 <https://novice-pg.github.io/linkr-bee/flash.html> 有两个 WROOM-32
   条目：官方 `esp32-wroom-32`，以及带 `Novice-PG 自维护` 标注的
   `esp32-wroom-32-self`，选择后状态栏会说明差异。
+- 同一页面另有 `esp32s3-display`（ESP32-S3 N16R8 串口屏，自维护）条目；
+  标准的 `esp32s3-default` / `esp32s3-n16r8` 镜像不受影响。
 - `firmware.json` 里的 `git_commit` 指向本分支的提交，而不是 radxa 的 tag。
 - 官方固件仍然从 <https://github.com/radxa/linkr-bee/releases> 获取；
   官方 WROOM 构建不带上述三项缓冲改动，也不保存串口参数。
@@ -139,7 +142,8 @@ CONFIG_ZVFS_POLL_MAX=5
 
 烧录页（`pages.yml`，从 `main` 的 `web/flash.html` 发布）从
 `fork/self-maintained` 的**最近一次成功 Build and test 运行**里取 WROOM
-产物，因此缓冲区改动不会进入官方 release 资产，也不会覆盖官方 WROOM ZIP。
+产物和 `esp32s3-display` 串口屏产物，因此这些改动不会进入官方 release 资产，
+也不会覆盖官方 ZIP。
 旧的 `fork/web-flasher` 分支已不再参与 Pages 部署，保留仅作历史参考。
 
 1. 推送本分支。
@@ -171,6 +175,43 @@ west build -b esp32_devkitc/esp32/procpu .
    `poll failed (-12)` 在修复前出现、修复后消失。
 5. `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y`，并且 `@u=1500000,8,n,1,n`
    之后复位仍报 1500000；`@u default` 后复位回到 115200。
+
+## ESP32-S3 串口屏镜像（独立条目）
+
+S3 台架本身属于 fork 维护的额外板型，串口屏也不并进官方 S3 镜像，而是作为
+独立构建 `esp32s3-display`（N16R8 + 128x160 ST7735S）从本分支的绿色构建
+产物提供给烧录页。标准的 `esp32s3-default` / `esp32s3-n16r8` 保持原样。
+
+接线（V1.4，避开 strapping、USB/JTAG、UART0/1、RGB 和 N16R8 的 PSRAM）：
+
+| 屏幕 | S3 | 说明 |
+| --- | --- | --- |
+| SCL | GPIO12 | SPI2 SCLK |
+| SDA | GPIO11 | SPI2 MOSI（只写） |
+| CS | GPIO10 | 普通 GPIO 片选 |
+| DC/A0 | GPIO9 | 命令/数据 |
+| RST | GPIO8 | 复位，低有效 |
+| VDD / BL | 3.3 V | 背光常亮，不占 GPIO |
+| GND | GND | 共地 |
+
+屏幕按横屏 160x128 使用，6x8 字符格，共 26 列 × 16 行：顶部 1 行状态
+（速率、WiFi、BLE 连接数、UART 活动 `*`），下面 15 行镜像目标串口。
+日志从顶部开始向下填，超过 15 行后向上滚动；ANSI 颜色和光标控制被剥离，
+`ESC[2J`/`ESC[3J`（`clear`）会清空日志区并回到顶部，`ESC[K` 清除行尾，
+非 ASCII 字节显示为 `?`。屏幕只是只读旁路：独立线程按脏行刷新，慢屏或
+未接屏都不会阻塞 BLE、WiFi 或 WebSocket。
+
+构建：
+
+```sh
+west build -b esp32s3_devkitc/esp32s3/procpu . -- \
+  -DEXTRA_CONF_FILE="boards/esp32s3_devkitc_esp32s3_procpu_n16r8.conf;boards/esp32s3_devkitc_esp32s3_procpu_display.conf" \
+  -DEXTRA_DTC_OVERLAY_FILE="boards/esp32s3_devkitc_esp32s3_procpu_n16r8.overlay;boards/esp32s3_devkitc_esp32s3_procpu_display.overlay"
+```
+
+内存：显示缓冲和文本环放在 PSRAM（`LINKR_EXT_RAM_BSS`），N16R8 链接后
+`dram0_0_seg` 约 388 KiB / 399 KiB；UART 喂入环留在 DRAM，因为它在
+`irq_lock()` 内复制。
 
 ## English summary
 

@@ -1,0 +1,86 @@
+/*
+ * Self-maintained S3 display variant: 128x160 ST7735S on SPI2, landscape.
+ *
+ *   SCL=GPIO12  SDA/MOSI=GPIO11  CS=GPIO10  DC=GPIO9  RST=GPIO8
+ *   VDD and BL to 3.3 V, GND to GND.
+ *
+ * These pins avoid the strapping pins, the USB/JTAG port, UART0/1, the RGB
+ * pixel and (on N16R8) the octal PSRAM on GPIO33-37. Apply this overlay on
+ * top of the N16R8 fragment:
+ *
+ *   -DEXTRA_DTC_OVERLAY_FILE="boards/..._n16r8.overlay;boards/..._display.overlay"
+ *   -DEXTRA_CONF_FILE="boards/..._n16r8.conf;boards/..._display.conf"
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+/ {
+	chosen {
+		zephyr,display = &linkr_display;
+	};
+
+	/* 1.8" 128x160 ST7735S, rotated to 160x128 landscape. The init values
+	 * match Zephyr's st7735r_ada_160x128 shield (same panel family). */
+	mipi_dbi_display: mipi-dbi-spi {
+		compatible = "zephyr,mipi-dbi-spi";
+		spi-dev = <&spi2>;
+		dc-gpios = <&gpio0 9 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		linkr_display: st7735s@0 {
+			compatible = "sitronix,st7735r";
+			reg = <0>;
+			status = "okay";
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			mipi-max-frequency = <20000000>;
+			width = <160>;
+			height = <128>;
+			x-offset = <0>;
+			y-offset = <0>;
+			madctl = <0xa0>;
+			colmod = <0x55>;
+			vmctr1 = <0x0e>;
+			pwctr1 = [a2 02 84];
+			pwctr2 = [c5];
+			pwctr3 = [0a 00];
+			pwctr4 = [8a 2a];
+			pwctr5 = [8a ee];
+			frmctr1 = [01 2c 2d];
+			frmctr2 = [01 2c 2d];
+			frmctr3 = [01 2c 2d 01 2c 2d];
+			gamctrp1 = [02 1c 07 12 37 32 29 2d 29 25 2b 39 00 01 03 10];
+			gamctrn1 = [03 1d 07 06 2e 2c 29 2d 2e 2e 37 3f 00 00 02 10];
+		};
+	};
+};
+
+/* SPI2 with only clock and data: the panel is write-only. GPIO10 is a plain
+ * chip-select GPIO, so no hardware CS pin mux is needed. */
+&pinctrl {
+	spim2_display: spim2_display {
+		group1 {
+			pinmux = <SPIM2_SCLK_GPIO12>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <SPIM2_MOSI_GPIO11>;
+			output-low;
+		};
+	};
+};
+
+&spi2 {
+	status = "okay";
+	pinctrl-0 = <&spim2_display>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+};

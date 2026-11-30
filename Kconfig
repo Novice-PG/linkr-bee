@@ -120,6 +120,17 @@ config LINKR_BLE_BRIDGE_UART_IDLE_MS
 	help
 	  Flush a partially-filled UART RX packet after this idle period.
 
+config LINKR_BLE_BRIDGE_DISPLAY_CONSOLE
+	bool "Mirror the target UART on an SPI display"
+	depends on DISPLAY && ST7735R
+	help
+	  Draw the bytes captured from the target UART on a 160x128 ST7735S
+	  panel wired to SPI2, in landscape at 26 columns by 16 rows. The panel
+	  is a read-only side channel: it never delays or drops bytes on the
+	  BLE, WiFi or WebSocket paths, and a slow panel only loses its own
+	  oldest frames. This is the self-maintained bench display image; the
+	  standard S3 images do not enable it.
+
 config LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE
 	int "UART RX buffering before BLE transmission"
 	default 16384
