@@ -128,12 +128,13 @@ CONFIG_ZVFS_POLL_MAX=5
 
 ## 如何分辨这是自维护固件
 
-- 版本号仍然是 `1.2.0`，与上游一致，便于客户端和发布流程继续工作。
+- 版本号跟随上游，当前是 `1.2.1`，便于客户端和发布流程继续工作。
 - 烧录页 <https://novice-pg.github.io/linkr-bee/flash.html> 有两个 WROOM-32
   条目：官方 `esp32-wroom-32`，以及带 `Novice-PG 自维护` 标注的
   `esp32-wroom-32-self`，选择后状态栏会说明差异。
 - 同一页面另有 `esp32s3-display`（ESP32-S3 N16R8 串口屏，自维护）条目；
-  标准的 `esp32s3-default` / `esp32s3-n16r8` 镜像不受影响。
+  标准的 `esp32s3-default` / `esp32s3-n16r8` 也由本分支构建并 staged，
+  因为官方 release 目前只包含 6 个成品板镜像。
 - `firmware.json` 里的 `git_commit` 指向本分支的提交，而不是 radxa 的 tag。
 - 官方固件仍然从 <https://github.com/radxa/linkr-bee/releases> 获取；
   官方 WROOM 构建不带上述三项缓冲改动，也不保存串口参数。
@@ -142,15 +143,15 @@ CONFIG_ZVFS_POLL_MAX=5
 
 烧录页现在由 `fork/self-maintained` 自己部署：GitHub Pages 环境只允许这个
 分支，main 的页面文件保持与 radxa 一致，但 main 不在允许部署的分支列表里。
-页面从本分支的**最近一次成功 Build and test 运行**里取 WROOM 和
-`esp32s3-display` 串口屏产物，同时下载 main/官方 release 的固件包，合成
-一个同时列出官方镜像和自维护镜像的页面。这些改动不会进入官方 release 资产，
-也不会覆盖官方 ZIP。
+页面从本分支的**最近一次成功 Build and test 运行**里取 WROOM、
+`esp32s3-default`、`esp32s3-n16r8` 和 `esp32s3-display` 串口屏产物，同时
+下载 main/官方 release 的固件包，合成一个同时列出官方镜像和自维护镜像的
+页面。这些改动不会进入官方 release 资产，也不会覆盖官方 ZIP。
 旧的 `fork/web-flasher` 分支已不再参与 Pages 部署，保留仅作历史参考。
 
 1. 推送本分支。
 2. 在 Actions 里对 `fork/self-maintained` 手动运行一次 `Build and test`，
-   等 WROOM job 成功。
+   等相关的 firmware job 成功。
 3. 烧录页会在下一次部署时自动出现/刷新 `esp32-wroom-32-self` 条目；也可以
    手动运行 `Deploy the web terminal and the firmware flasher to GitHub Pages`。
 
@@ -182,7 +183,9 @@ west build -b esp32_devkitc/esp32/procpu .
 
 S3 台架本身属于 fork 维护的额外板型，串口屏也不并进官方 S3 镜像，而是作为
 独立构建 `esp32s3-display`（N16R8 + 128x160 ST7735S）从本分支的绿色构建
-产物提供给烧录页。标准的 `esp32s3-default` / `esp32s3-n16r8` 保持原样。
+产物提供给烧录页。官方 release 目前不包含 S3 台架，因此标准的
+`esp32s3-default` / `esp32s3-n16r8` 也由本分支一起构建并 staged；它们不带
+屏幕支持，N16R8 版本带 8 MB PSRAM。
 
 接线（V1.4，避开 strapping、USB/JTAG、UART0/1、RGB 和 N16R8 的 PSRAM）：
 

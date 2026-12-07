@@ -221,6 +221,79 @@ jobs:
             rm -rf .self-display
           fi
 
+      # The standard S3 bench targets live on main (PR #42) but not in the
+      # release, so build them here as well and stage them beside the official
+      # boards. They share the YD-ESP32-S3 wiring; only the memory profile
+      # differs, so pin that in the artifact before publishing it.
+      - name: Stage the self-maintained S3 bench builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --workflow build.yml \
+            --branch fork/self-maintained \
+            --status success \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId // empty')"
+          for slug in esp32s3-default esp32s3-n16r8; do
+            work=".self-${slug}"
+            rm -rf "${work}"
+            if [ -z "${run_id}" ] || ! gh run download "${run_id}" \
+                --repo "${GITHUB_REPOSITORY}" \
+                --name "linkr-bee-${slug}" \
+                --dir "${work}"; then
+              echo "No ${slug} artifact; skipping."
+              rm -rf "${work}"
+              continue
+            fi
+            python3 - "${slug}" "${work}" <<'PY'
+          import json
+          import pathlib
+          import sys
+          import zipfile
+
+          slug, work = sys.argv[1], pathlib.Path(sys.argv[2])
+          metadata = json.loads((work / "firmware.json").read_text(encoding="utf-8"))
+          image = metadata["image"]
+          if not (work / image).is_file():
+              raise SystemExit(f"{slug} artifact has no {image}")
+          config = (work / "firmware.config").read_text(encoding="utf-8").splitlines()
+          expected = {
+              "CONFIG_LINKR_BLE_BRIDGE_RGB_STATUS_LED=y",
+              "# CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG is not set",
+          }
+          if slug == "esp32s3-n16r8":
+              expected |= {
+                  "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y",
+                  "CONFIG_ESP_SPIRAM=y",
+                  "CONFIG_SPIRAM_MODE_OCT=y",
+                  "CONFIG_ESP_SPIRAM_SIZE=8388608",
+              }
+          else:
+              expected |= {
+                  "CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y",
+                  "# CONFIG_ESP_SPIRAM is not set",
+              }
+          missing = sorted(expected.difference(config))
+          if missing:
+              raise SystemExit(
+                  f"{slug} artifact is not the expected build: " + ", ".join(missing)
+              )
+          pathlib.Path(".firmware-self").mkdir(exist_ok=True)
+          target = pathlib.Path(".firmware-self") / (
+              f"linkr-bee-v{metadata['version']}-firmware-{slug}.zip"
+          )
+          with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(work.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, pathlib.Path(f"linkr-bee-{slug}") / path.relative_to(work))
+          print(f"staged {target}")
+          PY
+          done
+
       # Stage the images beside the page so it fetches them same-origin: release
       # assets do not send the CORS headers a cross-origin fetch would need. The
       # manifest names the tag and repository, and the page falls back to the
