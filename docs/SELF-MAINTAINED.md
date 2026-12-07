@@ -3,15 +3,15 @@
 > 状态：**Novice-PG fork 自维护**，不属于 radxa 官方固件，也不进入上游 PR。
 > 适用板型：`esp32_devkitc/esp32/procpu`（ESP32-WROOM-32 DevKitC）；
 > 另有独立的 `esp32s3-display` 串口屏镜像（N16R8），见下文。
-> 固件版本：`1.2.0`（与 radxa 上游对齐，见下文“如何分辨”）。
+> 固件版本：`1.2.1`（与 radxa 上游对齐，见下文“如何分辨”）。
 > 分支：`fork/self-maintained`。
 
 ## 为什么单独维护
 
 radxa 上游 1.2.0 把 WROOM-32 的 UART 接收环压到 4,096 B、BLE 队列压到 4、
-WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.0 代码基础上把这三项恢复到
-上游缩减前的大小，版本号与上游一致，烧录页可以把自维护包和官方 1.2.0 放在
-同一条发布线上。其余配置跟随上游。诊断日志、吞吐余量、内部堆余量都不属于
+WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.1 代码基础上把其中两项恢复到
+上游缩减前的大小（WS 环保持上游值），版本号与上游一致，烧录页可以把自维护包
+和官方 1.2.1 放在同一条发布线上。其余配置跟随上游。诊断日志、吞吐余量、内部堆余量都不属于
 这个标准，因此不加大。此外，本分支打开了上游的板级选项
 `LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`：主机用 `@u=` 设置的行参数会跨重启
 保留（见下文第 4 项）。这不是缓冲改动，上游官方板型仍然关闭。
@@ -20,16 +20,16 @@ WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.0 代码基础上把�
 
 ## 与官方 WROOM 构建的差别
 
-| 配置 | 上游 1.2.0 配置 | 本分支 | DRAM0 变化 | 用户能感知到什么 |
+| 配置 | 上游配置（1.2.1 / main） | 本分支 | DRAM0 变化 | 用户能感知到什么 |
 |---|---|---:|---:|---|
 | `LINKR_BLE_BRIDGE_PEER_TX_QUEUE_DEPTH` | 4 | **8** | +1,920 B | BLE 终端每个 peer 的突发窗口约 0.7 s → 1.4 s；手机 / Windows 主机短暂停顿时少丢一段输出 |
-| `LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE` | 1,024 | **2,048** | +2,048 B | 浏览器终端每个客户端的 TX 环约 89 ms → 178 ms；渲染卡顿时少丢最旧的输出 |
+| `LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE` | 1,024 | 1,024 | 0 B | 保持上游值；分支曾加到 2,048，但上游 1.2.1 之后的 BLE 恢复代码占满 DRAM0，只能让出这 2,048 B |
 | `LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE` | 4,096 | **8,192** | +4,096 B | 调度或 BLE/WS 短暂阻塞时，UART 环能多吸收约 355 ms 的串口输入，少丢一段正在传输的数据 |
 
-合计占用 **8,064 B**。2026-11-08 的 CI（Zephyr 4.5，提交 `7a13f09`）链接结果为
-`dram0_0_seg` 已用 **139,644 / 140,452 B**，**剩余 808 B**；`dram1_0_seg`
-仍为 94,424 / 95,232 B（剩余 808 B），没有被这次改动占用。符号大小与预算一致：
-`peer_storage` 3,840 B、`ws_tx_bufs` 4,096 B。
+合计占用 **6,016 B**。2026-12-07 合并上游 `63bcbb1` 后的本地链接（Zephyr 4.5）
+结果为 `dram0_0_seg` 已用 **139,516 / 140,452 B**，**剩余 936 B**；
+`dram1_0_seg` 为 94,952 / 95,232 B（剩余 280 B）。符号大小与预算一致：
+`peer_storage` 3,840 B、`ws_tx_bufs` 2,048 B。
 
 ### 1. BLE 输出队列 4 → 8
 
@@ -39,12 +39,14 @@ BLE 是整条链路最慢的一段（实测可靠模式约 1.0–1.4 KiB/s），
 最先丢字节的地方。深度 4 → 8 把“一次 `ls` / 一段 agent 输出”的容忍窗口翻倍；
 持续输出快于 BLE 时仍然会丢，这是既有策略，不靠加缓冲改变。
 
-### 2. WebSocket 每客户端 TX 环 1,024 → 2,048
+### 2. WebSocket 每客户端 TX 环保持 1,024
 
-`src/ws_bridge.c` 的 `ws_tx_bufs[]` 是丢最旧字节的环形缓冲。1,024 B 是压缩期
-的取值，只有 Kconfig 默认 2,048 B 的一半；改回默认后，浏览器标签页在渲染、
-后台节流或 TCP 窗口暂时关闭时能多保留约 89 ms 的串口输出。它不会让一个
-休眠数秒的标签页“不丢”，只是把丢的位置推迟。
+`src/ws_bridge.c` 的 `ws_tx_bufs[]` 是丢最旧字节的环形缓冲。本分支曾把每个
+客户端从上游的 1,024 B 加到 2,048 B（多留约 89 ms 输出），但上游 1.2.1 之后
+加入的 BLE 恢复 / 看门狗代码让 WROOM 的 DRAM0 只剩约 1 KB。两个客户端各 2,048 B
+会让链接溢出 1,112 B，所以这里回到上游值：BLE 突发窗口和 UART 接收环更贴近
+串口控制台的实际丢包点，WS 渲染停顿则让位。它仍然是丢最旧字节的环，不会让
+休眠数秒的标签页“不丢”。
 
 ### 3. UART 接收环 4,096 → 8,192
 
@@ -63,7 +65,7 @@ BLE 是整条链路最慢的一段（实测可靠模式约 1.0–1.4 KiB/s），
 把主机挡在 `@u=` / `@u default` 之外。
 
 这部分只占代码空间：开启后 WROOM 镜像的 FLASH 增加约 500 B，`dram0_0_seg` /
-`dram1_0_seg` 不变，不影响上面 8,064 B 的缓冲预算。
+`dram1_0_seg` 不变，不影响上面 6,016 B 的缓冲预算。
 
 ### 补充：`ZVFS_POLL_MAX` 已由上游修复
 
@@ -103,7 +105,7 @@ zsock_poll(ctx->fds, ARRAY_SIZE(ctx->fds), -1);
 ## 跟随上游
 
 `fork/self-maintained` 始终以 radxa `main` 为基础：上游发版或调整配置后，先
-`git merge upstream/main` 吸收，再只保留本文列出的三项缓冲改动和串口参数保存。
+`git merge upstream/main` 吸收，再只保留本文列出的两项缓冲改动和串口参数保存。
 上游已经自己
 修好的项（例如 `ZVFS_POLL_MAX`）直接删掉 fork 的重复实现，不另立版本号。
 每次对齐后重新跑 `Build and test`，确认产物里的 `firmware.config` 仍包含：
@@ -111,7 +113,7 @@ zsock_poll(ctx->fds, ARRAY_SIZE(ctx->fds), -1);
 ```text
 CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=8192
 CONFIG_LINKR_BLE_BRIDGE_PEER_TX_QUEUE_DEPTH=8
-CONFIG_LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE=2048
+CONFIG_LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE=1024
 CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y
 CONFIG_ZVFS_POLL_MAX=5
 ```
@@ -123,7 +125,7 @@ CONFIG_ZVFS_POLL_MAX=5
 | `LOG_BUFFER_SIZE` 1,024 → 8,192 | 只影响诊断日志，不影响用户看到的串口内容 |
 | `HEAP_MEM_POOL_SIZE` 52,000 → 更大 | 内部余量，没有直接体验收益 |
 | WiFi / net_buf / net_pkt 池 | 吞吐和抗丢包余量，不是用户可见功能的改变 |
-| 线程栈（system workqueue 等） | 在 DRAM1，且剩余仅 808 B；属于内部安全余量 |
+| 线程栈（system workqueue 等） | 在 DRAM1，且剩余仅 280 B；属于内部安全余量 |
 | 第三个 WS 客户端 | 需要额外 3,072 B DRAM1 线程栈，当前放不下 |
 
 ## 如何分辨这是自维护固件
@@ -137,7 +139,7 @@ CONFIG_ZVFS_POLL_MAX=5
   因为官方 release 目前只包含 6 个成品板镜像。
 - `firmware.json` 里的 `git_commit` 指向本分支的提交，而不是 radxa 的 tag。
 - 官方固件仍然从 <https://github.com/radxa/linkr-bee/releases> 获取；
-  官方 WROOM 构建不带上述三项缓冲改动，也不保存串口参数。
+  官方 WROOM 构建不带上述两项缓冲改动，也不保存串口参数。
 
 ## 更新烧录页
 
@@ -168,9 +170,9 @@ west build -b esp32_devkitc/esp32/procpu .
 
 提交前检查：
 
-1. 链接后 `dram0_0_seg` 空闲应为 **808 B**；`peer_storage` 应为 3,840 B，
-   `ws_tx_bufs` 应为 4,096 B。2026-11-08 已在 CI 构建（提交 `7a13f09`）中核对。
-2. UART 环为 8,192 B、BLE peer 队列为 8、WS TX 环为 2,048 B；任一值被上游
+1. 链接后 `dram0_0_seg` 空闲应为 **936 B**；`peer_storage` 应为 3,840 B，
+   `ws_tx_bufs` 应为 2,048 B。2026-12-07 合并上游 `63bcbb1` 后已本地核对。
+2. UART 环为 8,192 B、BLE peer 队列为 8、WS TX 环保持 1,024 B/客户端；任一值被上游
    合并覆盖都应先修正再发布。
 3. BLE 连接下跑一段突发输出，对比 `@i?` 的 `peer dropped`。
 4. 同时打开两个 WS 连接（或一个握手 + 一个预连接），确认 HTTP 服务不再整段
@@ -221,15 +223,17 @@ west build -b esp32s3_devkitc/esp32s3/procpu . -- \
 ## English summary
 
 This branch carries Novice-PG's self-maintained ESP32-WROOM-32 firmware. It
-tracks radxa's `1.2.0` version and is based on upstream `main`, but it differs
-from the upstream 1.2.0 configuration in three buffers: the UART RX ring is
-8,192 B instead of 4,096, the BLE peer TX queue is 8 chunks instead of 4, and
-the per-client WebSocket TX ring is 2,048 B instead of 1,024 B. `ZVFS_POLL_MAX` is 5, matching upstream
-1.2.0, which adopted the same default and added a build-time assertion; the
+tracks radxa's `1.2.1` version and is based on upstream `main`, but it differs
+from the upstream configuration in two buffers: the UART RX ring is
+8,192 B instead of 4,096, and the BLE peer TX queue is 8 chunks instead of 4.
+The per-client WebSocket TX ring stays at the upstream 1,024 B: upstream's
+post-1.2.1 BLE recovery work filled DRAM0, and the two larger buffers no
+longer fit together. `ZVFS_POLL_MAX` is 5, matching upstream
+1.2.1, which adopted the same default and added a build-time assertion; the
 fork relies on that upstream definition instead of carrying its own. Total
-added DRAM0 over the upstream 1.2.0 configuration is 8,064 B; the CI link
-(Zephyr 4.5, commit `7a13f09`) uses 139,644 of 140,452 B and leaves exactly
-808 B free. The branch also turns on
+added DRAM0 over the upstream configuration is 6,016 B; the link after
+merging upstream `63bcbb1` (Zephyr 4.5) uses 139,516 of 140,452 B and leaves
+936 B free. The branch also turns on
 `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`, so a rate applied with `@u=`
 survives a reboot (`@u default` clears it); that option adds flash only, no
 static RAM.
