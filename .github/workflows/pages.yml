@@ -93,8 +93,9 @@ jobs:
       # Add the self-maintained WROOM build from the branch's last green
       # Build and test run. It is deliberately not a release asset: the
       # release keeps the official board set, while this page offers the
-      # fork's larger-buffer variant as a second WROOM entry. Both carry the
-      # same version, so the manifest keeps them together.
+      # fork's larger-buffer variant as a second WROOM entry. The branch can
+      # be a version ahead of the release, so its archive stays in its own
+      # directory and is merged after the official boards are staged.
       - name: Stage the self-maintained WROOM build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -142,7 +143,8 @@ jobs:
               for line in map_file.read_text(encoding="utf-8", errors="replace").splitlines():
                   if "dram0_0_seg" in line:
                       print(line.strip())
-          target = pathlib.Path(".firmware-release") / (
+          pathlib.Path(".firmware-self").mkdir(exist_ok=True)
+          target = pathlib.Path(".firmware-self") / (
               f"linkr-bee-v{metadata['version']}-firmware-esp32-wroom-32-self.zip"
           )
           prefix = pathlib.Path("linkr-bee-esp32-wroom-32-self")
@@ -203,7 +205,8 @@ jobs:
                   "self-maintained display artifact is not the expected build: "
                   + ", ".join(missing)
               )
-          target = pathlib.Path(".firmware-release") / (
+          pathlib.Path(".firmware-self").mkdir(exist_ok=True)
+          target = pathlib.Path(".firmware-self") / (
               f"linkr-bee-v{metadata['version']}-firmware-esp32s3-display.zip"
           )
           prefix = pathlib.Path("linkr-bee-esp32s3-display")
@@ -230,34 +233,91 @@ jobs:
             --tag "${{ steps.release.outputs.tag }}" \
             --repo "${GITHUB_REPOSITORY}"
 
-      # The release does not carry the self-maintained ZIP, so give that
-      # entry its own staged archive. Without this the "下载固件 ZIP"
-      # button would fall back to a release URL that does not exist.
-      - name: Point the self-maintained entry at its staged archive
+      # The self-maintained images are built from the branch, which can be
+      # ahead of the newest published release (it follows upstream main). Keep
+      # them out of the official staging directory: build_firmware_manifest.py
+      # deliberately drops mixed versions, so appending their boards only after
+      # the release has been staged keeps both sets on the page.
+      - name: Add the self-maintained boards to the manifest
         run: |
           set -euo pipefail
-          self_zip="$(find .firmware-release -maxdepth 1 \
-            -name '*-firmware-esp32-wroom-32-self.zip' -print -quit)"
-          if [ -n "${self_zip}" ]; then
-            cp "${self_zip}" web/firmware/esp32-wroom-32-self/
-            python3 - "${self_zip}" <<'PY'
+          if [ ! -d .firmware-self ]; then
+            echo "No self-maintained archives; keeping the official boards only."
+            exit 0
+          fi
+          python3 - <<'PY'
           import json
           import pathlib
           import sys
 
-          archive = pathlib.Path(sys.argv[1])
-          manifest_path = pathlib.Path("web/firmware/manifest.json")
+          sys.path.insert(0, "tools")
+          import build_firmware_manifest as builder
+
+          self_dir = pathlib.Path(".firmware-self")
+          output = pathlib.Path("web/firmware")
+          entries = [
+              entry
+              for path in sorted(self_dir.glob("*.zip"))
+              if (entry := builder.parse_archive(path))
+          ]
+          manifest_path = output / "manifest.json"
           manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          for board in manifest["boards"]:
-              if board["slug"] == "esp32-wroom-32-self":
-                  board["zip_url"] = f"firmware/esp32-wroom-32-self/{archive.name}"
+          for entry in entries:
+              slug = entry["slug"]
+              board_dir = output / slug
+              board_dir.mkdir(exist_ok=True)
+              (board_dir / entry["image"]).write_bytes(entry.pop("_bytes"))
+              entry["image_url"] = f"firmware/{slug}/{entry['image']}"
+              manifest["boards"] = [
+                  board for board in manifest["boards"] if board["slug"] != slug
+              ]
+              manifest["boards"].append(entry)
+          manifest["boards"].sort(
+              key=lambda board: builder.board_sort_key(board["slug"])
+          )
           manifest_path.write_text(
               json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
-          print(f"staged download archive {archive.name}")
+          print(
+              f"added {len(entries)} self-maintained board(s) to release "
+              f"{manifest['tag']}"
+          )
           PY
+
+      # The release does not carry the self-maintained ZIPs, so give those
+      # entries their own staged archive. Without this the "下载固件 ZIP"
+      # button would fall back to a release URL that does not exist.
+      - name: Point the self-maintained entries at their staged archives
+        run: |
+          set -euo pipefail
+          if [ ! -d .firmware-self ]; then
+            exit 0
           fi
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import shutil
+
+          archive_re = re.compile(r"^linkr-bee-[^-]+-firmware-(?P<slug>.+)\.zip$")
+          manifest_path = pathlib.Path("web/firmware/manifest.json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          boards = {board["slug"]: board for board in manifest["boards"]}
+          for archive in sorted(pathlib.Path(".firmware-self").glob("*.zip")):
+              match = archive_re.match(archive.name)
+              if not match or match.group("slug") not in boards:
+                  continue
+              slug = match.group("slug")
+              target = pathlib.Path("web/firmware") / slug / archive.name
+              shutil.copyfile(archive, target)
+              boards[slug]["zip_url"] = f"firmware/{slug}/{archive.name}"
+              print(f"staged download archive {archive.name}")
+          manifest_path.write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
 
       # Jekyll is skipped for artifacts, but an empty .nojekyll also keeps a
       # future switch to branch-based publishing from silently dropping paths.
