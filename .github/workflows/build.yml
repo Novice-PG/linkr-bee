@@ -278,9 +278,9 @@ jobs:
             toolchain: xtensa-espressif_esp32_zephyr-elf
             flash_address: "0x1000"
             factory_reset: GPIO27 to GND via external jumper
-          # Standard S3 bench images: the board targets live on main (PR #42)
-          # but the release does not carry them, so this branch builds them
-          # too and the flasher page stages them beside the official set.
+          # Standard S3 bench images: the official release does not carry
+          # them, so this branch builds them too and the flasher page stages
+          # them beside the official set.
           - name: ESP32-S3 bench (8 MB)
             board: esp32s3_devkitc/esp32s3/procpu
             slug: esp32s3-default

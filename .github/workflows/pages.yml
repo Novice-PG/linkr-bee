@@ -160,8 +160,8 @@ jobs:
           fi
 
       # Add the self-maintained S3 display image from the same branch's last
-      # green run. It is a seventh board that exists only on that branch: the
-      # standard S3 images and the official release set stay unchanged.
+      # green run. It is a branch-only board: the standard S3 images and the
+      # official release set stay unchanged.
       - name: Stage the self-maintained S3 display build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -221,10 +221,10 @@ jobs:
             rm -rf .self-display
           fi
 
-      # The standard S3 bench targets live on main (PR #42) but not in the
-      # release, so build them here as well and stage them beside the official
-      # boards. They share the YD-ESP32-S3 wiring; only the memory profile
-      # differs, so pin that in the artifact before publishing it.
+      # The standard S3 bench targets are not in the official release, so
+      # build them here as well and stage them beside the official boards.
+      # They share the YD-ESP32-S3 wiring; only the memory profile differs, so
+      # pin that in the artifact before publishing it.
       - name: Stage the self-maintained S3 bench builds
         env:
           GH_TOKEN: ${{ github.token }}
