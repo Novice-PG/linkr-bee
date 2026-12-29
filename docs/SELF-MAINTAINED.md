@@ -26,7 +26,7 @@ WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.1 代码基础上把�
 | `LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE` | 1,024 | 1,024 | 0 B | 保持上游值；分支曾加到 2,048，但上游 1.2.1 之后的 BLE 恢复 / 看门狗代码占用大量 DRAM0，只能让出这 2,048 B |
 | `LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE` | 4,096 | **8,192** | +4,096 B | 调度或 BLE/WS 短暂阻塞时，UART 环能多吸收约 355 ms 的串口输入，少丢一段正在传输的数据 |
 
-合计占用 **6,016 B**。2026-12-07 合并上游 `63bcbb1` 后的本地链接（Zephyr 4.5）
+合计占用 **6,016 B**。2026-12-29 合并上游 `bee276b` 后的本地链接（Zephyr 4.5）
 结果为 `dram0_0_seg` 已用 **139,516 / 140,452 B**，**剩余 936 B**；
 `dram1_0_seg` 为 94,952 / 95,232 B（剩余 280 B）。符号大小与预算一致：
 `peer_storage` 3,840 B、`ws_tx_bufs` 2,048 B（两个客户端各 1,024 B）。
@@ -171,8 +171,8 @@ west build -b esp32_devkitc/esp32/procpu .
 提交前检查：
 
 1. 链接后 `dram0_0_seg` 空闲应为 **936 B**；`peer_storage` 应为 3,840 B，
-   `ws_tx_bufs` 应为 2,048 B（两个客户端各 1,024 B）。2026-12-07 合并上游
-   `63bcbb1` 后已本地核对。
+   `ws_tx_bufs` 应为 2,048 B（两个客户端各 1,024 B）。2026-12-29 合并上游
+   `bee276b` 后已本地核对。
 2. UART 环为 8,192 B、BLE peer 队列为 8、WS TX 环保持 1,024 B/客户端；任一值被上游
    合并覆盖都应先修正再发布。
 3. BLE 连接下跑一段突发输出，对比 `@i?` 的 `peer dropped`。
@@ -234,7 +234,7 @@ is 5, matching upstream 1.2.1, which adopted the same default and added a
 build-time assertion; the fork relies on that upstream definition instead of
 carrying its own. Total
 added DRAM0 over the upstream configuration is 6,016 B; the link after
-merging upstream `63bcbb1` (Zephyr 4.5) uses 139,516 of 140,452 B and leaves
+merging upstream `bee276b` (Zephyr 4.5) uses 139,516 of 140,452 B and leaves
 936 B free. The branch also turns on
 `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`, so a rate applied with `@u=`
 survives a reboot (`@u default` clears it); that option adds flash only, no
