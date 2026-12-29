@@ -70,6 +70,8 @@ for board in $boards; do
     grep -qx 'CONFIG_SOC_ESP32C3=y' "$config"
     grep -qx 'CONFIG_FLASH_SIZE=4096' "$config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_STATUS_LED=y' "$config"
+    grep -qx '# CONFIG_LINKR_BLE_BRIDGE_RGB_LAN_STATUS is not set' "$config"
+    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_BRIGHTNESS=30' "$config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_OPTO_SWITCH=y' "$config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_IR=y' "$config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_IR_TX=y' "$config"
@@ -130,12 +132,18 @@ for board in $boards; do
   # enlarged buffers. Check both so neither silently drifts.
   if grep -qx 'CONFIG_SOC_SERIES_ESP32S3=y' "$config"; then
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_STATUS_LED=y' "$config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_MANUAL_ONLY=y' "$config"
+    grep -qx '# CONFIG_LINKR_BLE_BRIDGE_RGB_MANUAL_ONLY is not set' "$config"
     # Default variant: no external RAM, data buffers back in internal SRAM.
     grep -qx '# CONFIG_ESP_SPIRAM is not set' "$config"
     grep -qx '# CONFIG_RING_BUFFER_LARGE is not set' "$config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=8192' "$config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_LOG_RING_SIZE=8192' "$config"
+    # @k? measured the BT long workqueue at 1200/1404; keep the raised size.
+    grep -qx 'CONFIG_BT_LONG_WQ_STACK_SIZE=2048' "$config"
+    # The devkit DTS describes an 8 MB part; the runner must not fall back to
+    # the 2 MB default and write a truncated image.
+    grep -qx 'CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y' "$config"
+    grep -qx 'CONFIG_ESPTOOLPY_FLASHSIZE="8MB"' "$config"
 
     # N16R8 variant: the extra fragments must produce the 8 MB octal part and
     # the enlarged PSRAM-resident buffers.
@@ -146,6 +154,8 @@ for board in $boards; do
     n16r8_config="$n16r8_dir/zephyr/.config"
     python3 "$repo_dir/tools/esp_simpleboot_image.py" --check "$n16r8_dir/zephyr/zephyr.bin"
     for variant in "$build_dir" "$n16r8_dir"; do
+      grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_LAN_STATUS=y' "$variant/zephyr/.config"
+      grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_BRIGHTNESS=30' "$variant/zephyr/.config"
       dts="$variant/zephyr/zephyr.dts"
       grep -Fq 'zephyr,linkr-ble-uart = &uart1;' "$dts"
       grep -Fq 'zephyr,console = &usb_serial;' "$dts"
@@ -182,69 +192,52 @@ for board in $boards; do
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_PEER_TX_QUEUE_DEPTH=64' "$n16r8_config"
     grep -qx 'CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=24576' "$n16r8_config"
     grep -qx 'CONFIG_ESP_SPIRAM_HEAP_SIZE=8049120' "$n16r8_config"
-  fi
-  # The S3 target has two variants: the default build makes no PSRAM
-  # assumption (so it runs on 8 MB-flash modules with or without a 2 MB part),
-  # and an N16R8 build adds the 16 MB flash / 8 MB octal PSRAM sizes plus the
-  # enlarged buffers. Check both so neither silently drifts.
-  #
-  # The RGB status LED is an alias in the board overlay, so a missing alias
-  # silently leaves the large LED dark; the YD-ESP32-S3 pixel is also RGBW, and
-  # a 24-bit frame misaligns its shift register (red reads as yellow and the
-  # pixel cannot be turned off).
-  if grep -qx 'CONFIG_SOC_SERIES_ESP32S3=y' "$config"; then
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_STATUS_LED=y' "$config"
-    # The two UART0 LEDs carry the traffic indication, so the addressable
-    # pixel must stay a dark-by-default user light on this board.
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_RGB_MANUAL_ONLY=y' "$config"
-    grep -q 'channel-count = < 0x4 >' "$build_dir/zephyr/zephyr.dts"
-    # Default variant: no external RAM, data buffers back in internal SRAM.
-    grep -qx '# CONFIG_ESP_SPIRAM is not set' "$config"
-    grep -qx '# CONFIG_RING_BUFFER_LARGE is not set' "$config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=8192' "$config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_LOG_RING_SIZE=8192' "$config"
+    grep -qx 'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y' "$n16r8_config"
+    grep -qx 'CONFIG_ESPTOOLPY_FLASHSIZE="16MB"' "$n16r8_config"
 
-    # N16R8 variant: the extra fragments must produce the 8 MB octal part and
-    # the enlarged PSRAM-resident buffers.
-    n16r8_dir="$repo_dir/build-verify-$build_name-n16r8"
-    west build -p always -d "$n16r8_dir" -b "$board" "$repo_dir" -- \
+    # The bench board opts in to the stack high-water report; the option pulls
+    # in the 0xaa fill it needs, which cannot be enabled at runtime.
+    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_STACK_DIAGNOSTICS=y' "$n16r8_config"
+    grep -qx 'CONFIG_INIT_STACKS=y' "$n16r8_config"
+
+    # Bench overlays are sold as options, so compile each one. A pin or
+    # property rename that breaks them would otherwise only surface on the
+    # bench board that has the alternate wiring.
+    west build -p always -d "$build_dir-uart0" -b "$board" "$repo_dir" -t app -- \
+      -DEXTRA_DTC_OVERLAY_FILE="$repo_dir/boards/yd_esp32s3_uart0.overlay"
+    uart0_dts="$build_dir-uart0/zephyr/zephyr.dts"
+    grep -Fq 'zephyr,linkr-ble-uart = &uart0;' "$uart0_dts"
+    sed -n '/uart1: /,/};/p' "$uart0_dts" | grep -Fq 'status = "disabled";'
+
+    west build -p always -d "$build_dir-rgbw" -b "$board" "$repo_dir" -t app -- \
+      -DEXTRA_DTC_OVERLAY_FILE="$repo_dir/boards/yd_esp32s3_rgbw.overlay"
+    sed -n '/linkr_rgb: linkr-rgb {/,/};/p' "$build_dir-rgbw/zephyr/zephyr.dts" |
+      grep -Fq 'channel-count = < 0x4 >;'
+
+    # The documented N16R8 recipe keeps the memory fragment in the list, so
+    # compile both bench overlays on top of it as well: an overlay that only
+    # works on the small build would otherwise fail on the bench board.
+    west build -p always -d "$build_dir-n16r8-bench" -b "$board" "$repo_dir" -t app -- \
       -DEXTRA_CONF_FILE="$repo_dir/boards/esp32s3_devkitc_esp32s3_procpu_n16r8.conf" \
-      -DEXTRA_DTC_OVERLAY_FILE="$repo_dir/boards/esp32s3_devkitc_esp32s3_procpu_n16r8.overlay"
-    n16r8_config="$n16r8_dir/zephyr/.config"
-    python3 "$repo_dir/tools/esp_simpleboot_image.py" --check "$n16r8_dir/zephyr/zephyr.bin"
-    grep -q 'channel-count = < 0x4 >' "$n16r8_dir/zephyr/zephyr.dts"
-    grep -qx 'CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y' "$n16r8_config"
-    grep -qx 'CONFIG_ESP_SPIRAM=y' "$n16r8_config"
-    grep -qx 'CONFIG_ESP_SPIRAM_SIZE=8388608' "$n16r8_config"
-    grep -qx 'CONFIG_SPIRAM_TYPE_ESPPSRAM64=y' "$n16r8_config"
-    grep -qx 'CONFIG_SPIRAM_MODE_OCT=y' "$n16r8_config"
-    grep -qx 'CONFIG_SPIRAM_SPEED_80M=y' "$n16r8_config"
-    grep -qx '# CONFIG_ESP_SPIRAM_MEMTEST is not set' "$n16r8_config"
-    grep -qx 'CONFIG_ESP_WIFI_HEAP_SYSTEM=y' "$n16r8_config"
-    grep -qx '# CONFIG_ESP_WIFI_HEAP_SPIRAM is not set' "$n16r8_config"
-    grep -qx '# CONFIG_ESP32_WIFI_NET_ALLOC_SPIRAM is not set' "$n16r8_config"
-    # .ext_ram.bss sits at 0x3Cxxxxxx on this SoC, not in internal SRAM.
-    ext_ram_start=$(awk '/_ext_ram_bss_start = ABSOLUTE/ {print $1; exit}' \
-      "$n16r8_dir/zephyr/zephyr.map")
-    case "$ext_ram_start" in
-      0x3c*) ;;
-      *)
-        echo "S3 PSRAM buffers are not in external RAM (got '${ext_ram_start:-nothing}')" >&2
-        exit 1
-        ;;
-    esac
-    # The point of this variant is to spend the extra PSRAM on buffers that
-    # make the bridge feel better, not to match the C3 defaults. Keep the
-    # enlarged settings from silently regressing, and keep the external heap
-    # big enough to fill the part.
-    grep -qx 'CONFIG_RING_BUFFER_LARGE=y' "$n16r8_config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_LOG_RING_SIZE=131072' "$n16r8_config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_WEBDAV_UPLOAD_CHUNK=65536' "$n16r8_config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE=32768' "$n16r8_config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_PEER_TX_QUEUE_DEPTH=64' "$n16r8_config"
-    grep -qx 'CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=24576' "$n16r8_config"
-    grep -qx 'CONFIG_ESP_SPIRAM_HEAP_SIZE=8049120' "$n16r8_config"
+      -DEXTRA_DTC_OVERLAY_FILE="$repo_dir/boards/esp32s3_devkitc_esp32s3_procpu_n16r8.overlay;$repo_dir/boards/yd_esp32s3_uart0.overlay;$repo_dir/boards/yd_esp32s3_rgbw.overlay"
+    bench_dts="$build_dir-n16r8-bench/zephyr/zephyr.dts"
+    grep -Fq 'zephyr,linkr-ble-uart = &uart0;' "$bench_dts"
+    sed -n '/uart1: /,/};/p' "$bench_dts" | grep -Fq 'status = "disabled";'
+    sed -n '/linkr_rgb: linkr-rgb {/,/};/p' "$bench_dts" |
+      grep -Fq 'channel-count = < 0x4 >;'
+    grep -qx 'CONFIG_ESPTOOLPY_FLASHSIZE="16MB"' "$build_dir-n16r8-bench/zephyr/.config"
+
+    # The scan watchdog runs from a timer and its own preemptible queue on this
+    # single-radio part, so a WiFi operation cannot hold the very queue the
+    # watchdog needs. The dedicated thread carries this name.
+    strings "$build_dir/zephyr/zephyr.elf" | grep -qx 'scan_watchdog'
   fi
+  # Per-thread stack high-water marks (@k?) are an opt-in build option: the
+  # 0xaa fill they need cannot be enabled at runtime. The plain build of every
+  # target proves the off path still compiles and that nothing turns the fill
+  # on by accident; the bench configuration above proves the on path.
+  grep -qx '# CONFIG_LINKR_BLE_BRIDGE_STACK_DIAGNOSTICS is not set' "$config"
+  grep -qx '# CONFIG_INIT_STACKS is not set' "$config"
   grep -qx 'CONFIG_BT_SMP_APP_PAIRING_ACCEPT=y' "$config"
   grep -qx 'CONFIG_BT_BONDING_REQUIRED=y' "$config"
   grep -qx 'CONFIG_BT_SETTINGS=y' "$config"
