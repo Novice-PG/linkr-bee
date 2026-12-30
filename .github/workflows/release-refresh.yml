@@ -123,6 +123,7 @@ jobs:
         run: |
           set -euo pipefail
           args=(--tag "$TAG" --run-id "$GITHUB_RUN_ID"
+                --commit "$GITHUB_SHA"
                 --manifest meta/release-manifest.json
                 --sums meta/SHA256SUMS
                 --out release-out)
@@ -137,7 +138,7 @@ jobs:
           fi
           if [ "${{ inputs.web }}" = "true" ]; then
             args+=(--web-dir assets/web
-                   --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA")
+                   --repo "$GITHUB_REPOSITORY")
           fi
           python3 tools/refresh_release.py "${args[@]}"
 

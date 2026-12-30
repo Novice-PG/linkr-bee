@@ -98,6 +98,31 @@ class RefreshReleaseTests(unittest.TestCase):
             self.assertEqual(sums[APK_NAME], digest(b"new apk"))
             self.assertEqual(sums[OTHER_NAME], digest(b"web"))
 
+    def test_refresh_records_the_source_commit_and_the_runs_that_built_assets(self):
+        with tempfile.TemporaryDirectory(prefix="linkr-refresh-provenance-") as tmp:
+            root = Path(tmp)
+            write_metadata(root, [
+                asset(APK_NAME, b"old apk", "android-debug"),
+                asset(OTHER_NAME, b"web", "web"),
+            ])
+            manifest = json.loads((root / "release-manifest.json").read_text())
+            manifest["git_commit"] = "old-commit"
+            manifest["ci_runs"] = {"build": 1, "desktop": 1, "tag_validation": 1}
+            (root / "release-manifest.json").write_text(json.dumps(manifest))
+            apk = root / "apk" / APK_NAME
+            apk.parent.mkdir()
+            apk.write_bytes(b"new apk")
+            result = subprocess.run(
+                command_for(root, "--commit", "new-commit", "--apk", str(apk)),
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            manifest = json.loads((root / "release-manifest.json").read_text())
+            self.assertEqual(manifest["git_commit"], "new-commit")
+            self.assertEqual(manifest["ci_runs"], {
+                "build": 42, "desktop": 1, "tag_validation": 1,
+            })
+
     def test_every_firmware_board_is_rebuilt_into_its_release_shape(self):
         with tempfile.TemporaryDirectory(prefix="linkr-refresh-fw-") as tmp:
             root = Path(tmp)

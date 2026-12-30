@@ -159,6 +159,14 @@ def main() -> int:
             f"the manifest describes {manifest.get('tag')!r}, "
             f"not the release {args.tag!r}"
         )
+    if args.commit:
+        manifest["git_commit"] = args.commit
+    if args.run_id is not None:
+        runs = manifest.setdefault("ci_runs", {})
+        if args.apk is not None or args.firmware_dir is not None or args.web_dir is not None:
+            runs["build"] = args.run_id
+        if args.desktop_dir is not None:
+            runs["desktop"] = args.run_id
 
     args.out.mkdir(parents=True, exist_ok=True)
 
