@@ -1,6 +1,7 @@
 import { ESPLoader } from "./vendor/esptool-js/bundle.js";
 
 import { FlasherTransport, observeBoot, restartBoard } from "./flash_reset.js";
+import { installSelectControls } from "./select_controls.js";
 
 const DEFAULT_REPO = "radxa/linkr-bee";
 const BOARD_NAMES = {
@@ -219,7 +220,7 @@ function updateControls() {
   const serial = !!navigator.serial && window.isSecureContext && location.protocol !== "file:";
   connectButton.disabled = state.busy || !serial || !state.board;
   retryButton.disabled = connectButton.disabled;
-  boardSelect.disabled = state.busy || !state.manifest;
+  boardSelect.disabled = state.busy || !state.manifest?.boards?.length;
   baudSelect.disabled = state.busy;
   portSelect.disabled = state.busy || !serial;
   pickPortButton.disabled = state.busy || !serial;
@@ -234,6 +235,7 @@ function updateControls() {
   const offered = onX1 && serial;
   const nativeUsb = onX1 && isNativeUsb();
   watchdogButton.hidden = !offered;
+  $("watchdogHint").hidden = !offered;
   watchdogButton.disabled = !offered || !nativeUsb || state.busy || !state.port;
   watchdogButton.title = !offered
     ? ""
@@ -347,8 +349,11 @@ function selectBoard(slug) {
   camPrep.hidden = !/cam/i.test(board?.slug || "");
   displayPrep.hidden = board?.slug !== "esp32s3-display";
   setProgress(0);
-  if (board) setStatus(`已选择 ${board.name}。点击“连接串口并烧录”开始。`);
   updateControls();
+  if (board) {
+    const action = connectButton.disabled ? "可下载固件 ZIP。" : "点击“连接串口并烧录”开始。";
+    setStatus(`已选择 ${board.name || boardLabel(board.slug)}。${action}`);
+  }
 }
 
 function populateBoards(manifest) {
@@ -361,7 +366,7 @@ function populateBoards(manifest) {
     boardSelect.append(option);
   }
   const releasePill = $("releasePill");
-  releasePill.classList.toggle("stale", manifest.source === "api");
+  releasePill.classList.add("ready");
   releasePill.textContent =
     manifest.source === "api"
       ? `最新发布 v${manifest.version}（在线）`
@@ -369,8 +374,7 @@ function populateBoards(manifest) {
   releasePill.title = manifest.generated_at
     ? `staged ${manifest.generated_at}`
     : "";
-  $("heroVersion").textContent = `v${manifest.version}`;
-  $("heroBoards").textContent = `${manifest.boards.length} 款`;
+  $("releaseBoards").textContent = `${manifest.boards.length} 款`;
   $("releaseVersion").textContent = `v${manifest.version}`;
   $("releaseTag").textContent = manifest.tag || "—";
   $("releaseRepo").textContent = repo();
@@ -382,6 +386,8 @@ function populateBoards(manifest) {
     selectBoard(manifest.boards[0].slug);
   } else {
     state.board = null;
+    boardSelect.replaceChildren(new Option("暂无可用固件"));
+    setStatus("当前发布没有可用板型，请到 GitHub Releases 查看固件。", "error");
     updateControls();
   }
 }
@@ -679,8 +685,9 @@ function applyTheme(next) {
   document.documentElement.dataset.theme = next;
   const meta = $("themeColorMeta");
   if (meta) meta.content = next === "dark" ? "#05080D" : "#E2E9F4";
-  const label = $("themeLabel");
-  if (label) label.textContent = next === "dark" ? "浅色" : "深色";
+  const label = next === "dark" ? "切换到浅色主题" : "切换到深色主题";
+  $("themeButton").title = label;
+  $("themeButton").setAttribute("aria-label", label);
 }
 
 function initTheme() {
@@ -701,20 +708,16 @@ function initTheme() {
 
 async function init() {
   initTheme();
+  installSelectControls(document.querySelector(".flash-setup"));
   const secure = window.isSecureContext && location.protocol !== "file:";
   logLine(
     `页面 ${location.origin} · secure=${secure} · serial=${navigator.serial ? "yes" : "no"}`,
   );
-  if (!secure) {
-    $("insecure").hidden = false;
-    connectButton.disabled = true;
-    pickPortButton.disabled = true;
-    refreshPortsButton.disabled = true;
-  } else if (!navigator.serial) {
-    $("unsupported").hidden = false;
-    connectButton.disabled = true;
-    pickPortButton.disabled = true;
-    refreshPortsButton.disabled = true;
+  if (!secure || !navigator.serial) {
+    $(secure ? "unsupported" : "insecure").hidden = false;
+    for (const item of document.querySelectorAll("[data-needs-serial]")) item.hidden = true;
+    $("setupTitle").textContent = "固件下载";
+    downloadButton.classList.add("btn-primary");
   }
   boardSelect.addEventListener("change", () => {
     if (!state.busy) selectBoard(boardSelect.value);
@@ -780,9 +783,10 @@ async function init() {
     await refreshPorts();
   } catch (error) {
     console.error(error);
+    boardSelect.replaceChildren(new Option("无法读取固件清单"));
     $("releasePill").classList.add("stale");
     $("releasePill").textContent = "无法读取最新固件";
-    setStatus(`无法读取固件清单：${error?.message || error}`, "error");
+    setStatus(`无法读取固件清单：${error?.message || error}。请从 GitHub Releases 下载固件 ZIP，或稍后刷新页面。`, "error");
     logLine(`错误：${error?.message || error}`);
     logLine("请从 GitHub Releases 下载固件 ZIP，或稍后刷新页面。");
   }

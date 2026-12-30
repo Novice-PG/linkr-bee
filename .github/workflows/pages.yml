@@ -263,7 +263,7 @@ jobs:
           config = (work / "firmware.config").read_text(encoding="utf-8").splitlines()
           expected = {
               "CONFIG_LINKR_BLE_BRIDGE_RGB_STATUS_LED=y",
-              "# CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG is not set",
+              "CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y",
           }
           if slug == "esp32s3-n16r8":
               expected |= {

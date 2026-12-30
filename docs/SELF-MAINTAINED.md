@@ -12,9 +12,9 @@ radxa 上游 1.2.0 把 WROOM-32 的 UART 接收环压到 4,096 B、BLE 队列压
 WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.1 代码基础上把其中两项恢复到
 上游缩减前的大小（WS 环保持上游值），版本号与上游一致，烧录页可以把自维护包
 和官方 1.2.1 放在同一条发布线上。其余配置跟随上游。诊断日志、吞吐余量、
-内部堆余量都不属于这个标准，因此不加大。此外，本分支新增并打开了板级选项
-`LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`：主机用 `@u=` 设置的行参数会跨重启
-保留（见下文第 4 项）。这不是缓冲改动，选项默认关闭，不影响其它板型。
+内部堆余量都不属于这个标准，因此不加大。串口参数跨重启保存（`LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`）最初由本分支
+提出；上游已合并该功能，并改为**所有板型默认开启**，因此它不再是本分支的
+差异项。本分支另行为自己的烧录页维护 S3 台架和串口屏镜像。
 
 其他板型（C3 / C5 / X1.0）不在这个分支的改动范围内，仍然跟随上游配置。
 
@@ -26,8 +26,8 @@ WS 缓冲压到 1,024 B 以节省 SRAM。本分支在 1.2.1 代码基础上把�
 | `LINKR_BLE_BRIDGE_WS_BRIDGE_CLIENT_BUFFER_SIZE` | 1,024 | 1,024 | 0 B | 保持上游值；分支曾加到 2,048，但上游 1.2.1 之后的 BLE 恢复 / 看门狗代码占用大量 DRAM0，只能让出这 2,048 B |
 | `LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE` | 4,096 | **8,192** | +4,096 B | 调度或 BLE/WS 短暂阻塞时，UART 环能多吸收约 355 ms 的串口输入，少丢一段正在传输的数据 |
 
-合计占用 **6,016 B**。2026-12-29 合并上游 `bee276b` 后的本地链接（Zephyr 4.5）
-结果为 `dram0_0_seg` 已用 **139,516 / 140,452 B**，**剩余 936 B**；
+合计占用 **6,016 B**。2026-12-30 合并上游 `baf6bb0` 后的本地链接（Zephyr 4.5）
+结果为 `dram0_0_seg` 已用 **139,508 / 140,452 B**，**剩余 944 B**；
 `dram1_0_seg` 为 94,952 / 95,232 B（剩余 280 B）。符号大小与预算一致：
 `peer_storage` 3,840 B、`ws_tx_bufs` 2,048 B（两个客户端各 1,024 B）。
 
@@ -55,17 +55,14 @@ BLE 是整条链路最慢的一段（实测可靠模式约 1.0–1.4 KiB/s），
 约 355 ms 的串口输入，避免把正在传输的一段输出从中间截断。它不改变持续丢包
 的上限——输出长期快于 BLE 仍然会丢——只是把突发容忍窗口拉回上游缩减前。
 
-### 4. 串口参数跨重启保存
+### 4. 串口参数跨重启保存（已并入上游）
 
-本分支新增了板级选项 `LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`（默认 `n`，
-`depends on SETTINGS`），只在 WROOM 开发板打开：
-`@u=1500000,8,n,1,n` 之后断电或复位，仍以 1500000 开机，不再回到 115200 打出
-一屏乱码。记录写在 settings 分区（版本化、长度受限），`@u default` 回到编译期
-默认并删除记录，恢复出厂会连同分区一起擦掉。管理面走 BLE，所以保存的值不会
-把主机挡在 `@u=` / `@u default` 之外。
-
-这部分只占代码空间：开启后 WROOM 镜像的 FLASH 增加约 500 B，`dram0_0_seg` /
-`dram1_0_seg` 不变，不影响上面 6,016 B 的缓冲预算。
+本分支原先只在 WROOM 开发板打开 `LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`。
+PR #43 合并后，上游又用 PR #50 把该选项改为所有板型默认开启
+（`default y`），并调整了启动恢复、失败回退和测试；本分支现在直接跟随上游
+实现，不再维护自己的差异。`@u=` 设置的波特率、数据位、校验、停止位和流控
+会保存在 settings 分区，`@u default` 或恢复出厂会清除。该功能只占代码空间，
+不改变上面 6,016 B 的 WROOM 缓冲预算。
 
 ### 补充：`ZVFS_POLL_MAX` 已由上游修复
 
@@ -105,7 +102,7 @@ zsock_poll(ctx->fds, ARRAY_SIZE(ctx->fds), -1);
 ## 跟随上游
 
 `fork/self-maintained` 始终以 radxa `main` 为基础：上游发版或调整配置后，先
-`git merge upstream/main` 吸收，再只保留本文列出的两项缓冲改动和串口参数保存。
+`git merge upstream/main` 吸收，再只保留本文列出的两项 WROOM 缓冲改动和自维护 S3 镜像；串口参数保存已由上游统一提供。
 上游已经自己
 修好的项（例如 `ZVFS_POLL_MAX`）直接删掉 fork 的重复实现，不另立版本号。
 每次对齐后重新跑 `Build and test`，确认产物里的 `firmware.config` 仍包含：
@@ -139,7 +136,7 @@ CONFIG_ZVFS_POLL_MAX=5
   因为官方 release 目前只包含 6 个成品板镜像。
 - `firmware.json` 里的 `git_commit` 指向本分支的提交，而不是 radxa 的 tag。
 - 官方固件仍然从 <https://github.com/radxa/linkr-bee/releases> 获取；
-  官方 WROOM 构建不带上述两项缓冲改动，也不保存串口参数。
+  官方 WROOM 构建不带上述两项缓冲改动。
 
 ## 更新烧录页
 
@@ -170,9 +167,9 @@ west build -b esp32_devkitc/esp32/procpu .
 
 提交前检查：
 
-1. 链接后 `dram0_0_seg` 空闲应为 **936 B**；`peer_storage` 应为 3,840 B，
-   `ws_tx_bufs` 应为 2,048 B（两个客户端各 1,024 B）。2026-12-29 合并上游
-   `bee276b` 后已本地核对。
+1. 链接后 `dram0_0_seg` 空闲应为 **944 B**；`peer_storage` 应为 3,840 B，
+   `ws_tx_bufs` 应为 2,048 B（两个客户端各 1,024 B）。2026-12-30 合并上游
+   `baf6bb0` 后已本地核对。
 2. UART 环为 8,192 B、BLE peer 队列为 8、WS TX 环保持 1,024 B/客户端；任一值被上游
    合并覆盖都应先修正再发布。
 3. BLE 连接下跑一段突发输出，对比 `@i?` 的 `peer dropped`。
@@ -234,13 +231,13 @@ is 5, matching upstream 1.2.1, which adopted the same default and added a
 build-time assertion; the fork relies on that upstream definition instead of
 carrying its own. Total
 added DRAM0 over the upstream configuration is 6,016 B; the link after
-merging upstream `bee276b` (Zephyr 4.5) uses 139,516 of 140,452 B and leaves
-936 B free. The branch also turns on
-`CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`, so a rate applied with `@u=`
-survives a reboot (`@u default` clears it); that option adds flash only, no
-static RAM.
+merging upstream `baf6bb0` (Zephyr 4.5) uses 139,508 of 140,452 B and leaves
+944 B free. UART settings persistence
+(`CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`) is now upstream's default on
+every board after upstream absorbed PR #43 and extended it; it adds flash
+only, no static RAM, and is no longer a fork-only difference.
 The log buffer, the system heap, WiFi/network pools and thread stacks are
 deliberately not enlarged: their benefit is diagnostics, throughput or
 internal headroom, not a better console.
-Other boards are unchanged and still follow upstream. Official firmware:
+Other firmware board configs are unchanged and still follow upstream; the branch additionally builds the self-maintained S3 display image for its flasher page. Official firmware:
 <https://github.com/radxa/linkr-bee/releases>.

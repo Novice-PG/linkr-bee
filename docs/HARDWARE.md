@@ -49,7 +49,8 @@ ESP32-C5 DevKitC 差异：
 ## 4. 桥接 UART 电气
 
 - **电平**：3.3V TTL（非 RS232；需接 RS232 电平请外挂收发器）
-- 默认 `115200,8,N,1,none`
+- 出厂默认 `115200,8,N,1,none`
+- 所有板型默认启用 `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG`。通过 `@u=` 设置的五项参数保存在板上，断电重启后自动恢复。`@u default` 或恢复出厂会清除保存值。
 - 支持波特率范围：300 ~ 3,000,000
 - 数据位 5/6/7/8，校验 None/Odd/Even，停止位 1/2，流控 None/RTS-CTS
 - 若 SBC 为 5V TTL，需加电平转换
@@ -171,11 +172,6 @@ GPIO2 是板载蓝色活动 LED，低有效，UART 收发时闪烁；`gpio-leds`
 恢复出厂使用独立的 GPIO27 跳线，会清除保存的设置与绑定；本板 GPIO0/BOOT 在
 复位时拉低会进入 ROM 下载模式，不能按 C3 的 GPIO0 恢复步骤操作。
 
-WROOM 开发板的 board conf 打开 `CONFIG_LINKR_BLE_BRIDGE_PERSIST_UART_CONFIG=y`：
-`@u=` 设置过的波特率和串口格式会写进 settings 分区，重启后自动恢复，因此台架上
-1500000 的控制台不需要每次上电重新设置。`@u default` 恢复编译期默认值（115200）
-并删除保存值，恢复出厂同样会清除它。正式板保持该选项关闭。
-
 2026-10-21 实机验证（Novice-PG）：本机验证镜像通过构建目录外的
 `EXTRA_CONF_FILE` 打开 autobaud，并确认 `PAIRING_GPIO_AUTH=n`。普通刷写并保留
 NVS 后，已绑定主机无需 GPIO4 即可加密重连并读写管理服务；GPIO13 按键、GPIO27
@@ -187,18 +183,10 @@ autobaud 与 GPIO4 授权均为 `n`。
 ESP32-WROOM-32 的 dram1 仅 96KB，需要以下限制：
 
 - `CONFIG_LINKR_BLE_BRIDGE_WEBDAV=n` — 关闭 WebDAV 节省 ~12KB noinit
-- `CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=4096` — 4 KiB 接收缓冲；
-  fan-out 不随 BLE/WS 阻塞，继续加大会浪费 DRAM0 而不改善持续丢包
+- `CONFIG_LINKR_BLE_BRIDGE_UART_RX_BUFFER_SIZE=16384` — 保留 C3 基线的接收缓冲
 - BT ACL TX buffer 为 10，与控制器上报数量一致
 - 线程栈：main=4096，system workqueue=4096，WiFi connect=2048
-- HTTP server 允许 2 个客户端，WS 每客户端栈 3072
-
-> **Novice-PG 自维护构建**：本仓库的 `fork/self-maintained` 分支在官方
-> 配置之上把 BLE peer TX 队列从 4 增到 8、每客户端 WS TX 环从 1024 增到
-> 2048，并把 `ZVFS_POLL_MAX` 从 3 增到 5，合计 +3,984 B DRAM0；CI 链接后
-> `dram0_0_seg` 剩余 4,904 B。改动只影响 WROOM-32，版本号仍与上游一致。
-> 差异、预算与被拒绝的项目见 [`SELF-MAINTAINED.md`](SELF-MAINTAINED.md)；
-> 官方构建以 radxa 发布为准。
+- HTTP server 允许 2 个客户端，WS 每客户端栈 4096
 
 **功能差异：**
 
@@ -252,7 +240,7 @@ ESP32-WROOM-32 的 dram1 仅 96KB，需要以下限制：
   12 字节帧头和最多 232 字节 payload 可在协商成功时单包传输，较小 MTU
   仍自动分片并保留 20 字节兼容路径
 - 控制命令：
-  - `@u?` / `@u=baud,data,parity,stop,flow` / `@u default`（UART；WROOM 开发板会把 `@u=` 的设置写进 settings，重启后继续生效，`@u default` 恢复编译期默认值）
+  - `@u?` / `@u=baud,data,parity,stop,flow` / `@u default`（查询、设置并保存、恢复串口默认值）
   - `@n?` / `@n=<name>` / `@n default`（查询、设置、恢复默认广播名；名称 1–29 字节 UTF-8，支持中文和 emoji）
   - `@a?` / `@a` / `@a stop`（WROOM 按需自动波特率，需 `CONFIG_LINKR_BLE_BRIDGE_UART_AUTOBAUD=y`；GPIO13 可选）
   - `@w=ssid,pass` / `@w off` / `@w?`（WiFi）

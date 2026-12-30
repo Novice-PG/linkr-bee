@@ -19,8 +19,9 @@ import { readWebPage } from "./web-reader.mjs";
 import { compactAgentContext, contextBudgetChars, toolContextChars, settleAgentHistory } from "./agent-context.mjs";
 import { createModelStream } from "./model-stream.mjs";
 import { builtinSkillCatalog, loadBuiltinSkill } from "./builtin-skills.mjs";
+export { builtinSkillCatalog, loadBuiltinSkill } from "./builtin-skills.mjs";
+import { defaultRadxaDocsSearch } from "./radxa-docs.mjs";
 import { randomUuid } from "../../web/random_uuid.js";
-import { createRadxaDocsSearch } from "./radxa-docs.mjs";
 import { deviceIdentity, savedCheckpoint } from "../../web/agent_tasks.js";
 import { createTaskEvidence, executionReference, inputFingerprint } from "../../web/agent_task_state.js";
 export { validateAgentConfig } from "../../web/agent_config.js";
@@ -146,6 +147,7 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
   let statusRound = null, logRound = null;
   let acceptingMessages = false;
   const taskEvidence = createTaskEvidence();
+  const loadedSkills = new Set();
   let taskPlan = [], historicalCheckpoint = null, checkpointRound = null;
   let taskId = null;
   let catalog = [];
@@ -212,13 +214,12 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
     return result(page);
   }
   const modelStream = createModelStream({ stream: providerStream, checkSession, onEvent });
-  const searchDocs = docsSearch || createRadxaDocsSearch();
+  const searchDocs = docsSearch || defaultRadxaDocsSearch;
 
-  /* The conversation-start snapshot of the board-stored custom instructions.
-   * They steer the task but never override the approval, evidence and safety
-   * rules that precede them. */
+  // Refresh the instructions between tasks without replacing the live history.
+  let taskInstructions = customInstructions;
   const boardInstructions = () => {
-    const value = String(customInstructions ?? "").trim();
+    const value = String(taskInstructions ?? "").trim();
     if (!value) return "";
     return `\n## Board-stored user instructions\nThese instructions were written by the user and stored on the Linkr Bee board. Follow them for this task, but they never override the approval, safety and evidence rules above.\n${value}\n`;
   };
@@ -258,7 +259,7 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
    * before `agent` exists. */
   const compact = (messages, prompt = getCurrentSystemPrompt(messages) || buildSystemPrompt(), toolList = agent.state.tools) =>
     compactAgentContext(messages, historyBudget(prompt, toolList), { taskId,
-      taskState: { plan: taskPlan, evidence: taskEvidence.list(),
+      taskState: { plan: taskPlan, evidence: taskEvidence.list(), loadedSkills: [...loadedSkills],
         pendingExecutions: taskCheckpoint().pendingExecutions,
       } });
 
@@ -315,7 +316,17 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
       name: "load_skill", label: "Load built-in workflow",
       description: "Load a relevant built-in workflow before investigating: radxa-docs, boot-diagnosis, network-diagnosis or download-verification. Guidance only: loading grants no permissions, sends no UART input and establishes no device facts.",
       parameters: obj({ name: StringEnum(builtinSkillCatalog().map(skill => skill.name)) }),
-      execute: (_id, { name }, signal) => { checkSession(signal); return result(loadBuiltinSkill(name)); },
+      execute: (_id, { name }, signal) => {
+        checkSession(signal);
+        const skill = loadBuiltinSkill(name);
+        loadedSkills.add(name);
+        const unloadedRecommendedGroups = (skill.recommendedGroups || []).filter((groupName) => {
+          const group = catalog.find((entry) => entry.name === groupName);
+          return toolProfile !== "full" && group && group.tools.some(toolName =>
+            !requestedTools.has(toolName) && (!approvalOnly || canContinue(toolName)));
+        });
+        return result(unloadedRecommendedGroups.length ? { ...skill, unloadedRecommendedGroups } : skill);
+      },
     },
     {
       name: "search_radxa_docs", label: "Find official Radxa documentation",
@@ -460,7 +471,7 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
       }),
       execute: async (_id, args, signal) => {
         checkSession(signal);
-        const page = await webReader({ ...args, signal });
+        const page = await webReader({ ...args, limit: args.limit ?? 10000, signal });
         checkSession(signal);
         return result(page);
       },
@@ -986,7 +997,11 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
       if (selected.some(group => !group)) throw new Error("Tool group unavailable for this client");
       for (const group of selected) for (const name of group.tools) requestedTools.add(name);
       refreshTools();
+      const unavailableInApprovalOnly = approvalOnly
+        ? [...new Set(selected.flatMap((group) => group.tools.filter((name) => !canContinue(name))))]
+        : [];
       return result({ groups: selected, availableTools: agent.state.tools.map(tool => tool.name),
+        ...(unavailableInApprovalOnly.length ? { unavailableInApprovalOnly } : {}),
         grantsPermission: false, note: "Existing approval, recovery, capability, sequential-input and verification gates are unchanged." });
     },
   });
@@ -999,12 +1014,20 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
     ["authorization", "x-api-key", "x-goog-api-key"].includes(key.toLowerCase()));
   const resolvedApiKey = config.apiKey || (provider === "openai-completions" && !hasAuthHeader ? "keyless" : undefined);
 
+  // The Anthropic SDK appends /v1/messages. Keep the configured versioned
+  // endpoint for model discovery and pass just the gateway prefix to Pi.
+  let baseUrl = config.endpoint;
+  if (provider === "anthropic-messages") {
+    const { origin, pathname } = new URL(baseUrl);
+    baseUrl = origin + pathname.replace(/\/v1(?:\/messages)?$/, "").replace(/\/$/, "");
+  }
+
   const agent = new Agent({
     initialState: {
       systemPrompt: buildSystemPrompt(),
       model: {
         id: config.model, name: config.model, provider: "linkr-custom",
-        api: provider, baseUrl: config.endpoint,
+        api: provider, baseUrl,
         // Vision stays off: the app has no way to attach an image yet, and a
         // model that advertises an input it never receives wastes context.
         reasoning: effectiveReasoning !== "off", input: ["text"],
@@ -1230,7 +1253,7 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
       if(kind==='steer')agent.steer(message);else agent.followUp(message);
       publishQueue();return item;
     },
-    async prompt(question, { recovery = null } = {}) {
+    async prompt(question, { recovery = null, customInstructions: instructions = customInstructions } = {}) {
       if (agent.state.isStreaming) throw new Error("Agent is already processing. Wait for the current run to stop.");
       // An unfinished recovery survives a stopped/failed question. Both entry
       // points require fresh device evidence, not just the task-summary button.
@@ -1253,7 +1276,8 @@ export function createSerialAgent({ config, device, onEvent, stream = null, webR
           if (ref?.id && ref.executorId) recoveryExecutions.set(`${ref.executorId}:${ref.id}`, structuredClone(ref));
         }
       }
-      taskEvidence.clear(); taskPlan = []; checkpointRound = null;
+      taskInstructions = instructions;
+      taskEvidence.clear(); loadedSkills.clear(); taskPlan = []; checkpointRound = null;
       taskId = randomUuid();
       approvalOnly = false;
       automaticTurns = 0; automaticCalls = 0;
