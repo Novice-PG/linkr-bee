@@ -29,6 +29,7 @@ pub mod serial;
 pub mod serve;
 pub mod session;
 pub mod settings;
+pub mod sha256;
 pub mod text;
 pub mod theme;
 pub mod trace;
